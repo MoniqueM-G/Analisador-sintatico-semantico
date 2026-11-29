@@ -1,0 +1,17 @@
+// Exemplo 1: equação direta
+resolver 1*x^2 + 5*x + 6 = 0;
+
+// Exemplo 2: usando variáveis e if
+var a = 2;
+var b = 4;
+var c = 2;
+
+se (a > 0) {
+    resolver a*x^2 + b*x + c = 0;
+}
+
+// Exemplo 3: exemplos rejeitados
+resolver 0*x^2 + 2*x + 1 = 0;
+resolver k*x^2 + 2*x + 1 = 0;
+
+Para testar, basta rodar  java -cp ".;lib\*" Main teste.txt no terminal

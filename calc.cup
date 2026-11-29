@@ -1,0 +1,152 @@
+import java_cup.runtime.*;
+import java.util.*;
+
+parser code {:
+    Scanner s;
+    public Map<String, Double> tabelaSimbolos = new LinkedHashMap<>();
+    public List<String> errosSintaticos = new ArrayList<>();
+    public List<String> errosSemanticos = new ArrayList<>();
+    public List<String> arvoreSintatica = new ArrayList<>();
+
+    public parser(Scanner s) {
+        this.s = s;
+    }
+
+    @Override
+    public void syntax_error(Symbol cur_token) {
+        String nome = sym.terminalNames[cur_token.sym];
+        errosSintaticos.add("Erro Sintático [Linha " + cur_token.left + ", Coluna " + cur_token.right +
+                            "]: token inesperado '" + nome + "'");
+    }
+
+    public void erroSem(int linha, int col, String msg) {
+        errosSemanticos.add("Erro Semântico [Linha " + linha + ", Coluna " + col + "]: " + msg);
+    }
+
+    public void resolverSegundoGrau(double a, double b, double c, int linha, int col) {
+        if (a == 0) {
+            erroSem(linha, col, "Coeficiente 'a' não pode ser zero em uma equação do 2º grau.");
+            return;
+        }
+        double delta = (b * b) - (4 * a * c);
+        tabelaSimbolos.put("ultimo_delta", delta);
+
+        System.out.printf("Equação reconhecida: (%.2f)x² + (%.2f)x + (%.2f) = 0%n", a, b, c);
+        System.out.printf("Delta = %.2f%n", delta);
+
+        if (delta < 0) {
+            System.out.println("Resultado: Não existem raízes reais (Delta < 0).\n");
+        } else if (delta == 0) {
+            double x = -b / (2 * a);
+            System.out.printf("Resultado: Raiz única x = %.2f%n%n", x);
+        } else {
+            double x1 = (-b + Math.sqrt(delta)) / (2 * a);
+            double x2 = (-b - Math.sqrt(delta)) / (2 * a);
+            System.out.printf("Resultado: x1 = %.2f | x2 = %.2f%n%n", x1, x2);
+        }
+    }
+:}
+
+scan with {: return s.next_token(); :};
+
+terminal VAR, RESOLVER, SE, X, POW;
+terminal PLUS, MINUS, TIMES, DIV, EQ, GE, LE, GT, LT;
+terminal SEMI, LPAREN, RPAREN, LBRACE, RBRACE;
+terminal Double NUMBER;
+terminal String ID;
+
+non terminal programa, lista_cmd, comando, declaracao, equacao, condicional;
+non terminal Double expr, termo_a, termo_b, termo_c;
+non terminal Boolean condicao;
+
+precedence left PLUS, MINUS;
+precedence left TIMES, DIV;
+
+programa    ::= lista_cmd {: arvoreSintatica.add("Programa -> lista_cmd"); :}
+              ;
+
+lista_cmd   ::= lista_cmd comando
+              | comando
+              ;
+
+comando     ::= declaracao
+              | equacao
+              | condicional
+              ;
+
+// Ex: var a = 2;
+declaracao  ::= VAR ID:id EQ expr:val SEMI {:
+                    if (tabelaSimbolos.containsKey(id)) {
+                        erroSem(idleft, idright, "Variável '" + id + "' já foi declarada.");
+                    } else {
+                        tabelaSimbolos.put(id, val);
+                        arvoreSintatica.add("Declaracao -> var " + id + " = " + val);
+                    }
+                :}
+              ;
+
+// Ex: resolver 1*x^2 - 5*x + 6 = 0;  OU  resolver a*x^2 + b*x + c = 0;
+equacao     ::= RESOLVER:r termo_a:a termo_b:b termo_c:c EQ NUMBER:zero SEMI {:
+                    if (zero != 0.0) {
+                        erroSem(zeroleft, zeroright, "A equação deve estar igualada a 0 (encontrado " + zero + ").");
+                    }
+                    arvoreSintatica.add("Equacao2Grau -> a=" + a + ", b=" + b + ", c=" + c);
+                    resolverSegundoGrau(a, b, c, rleft, rright);
+                :}
+              ;
+
+// Termo quadrático: a*x^2 ou -a*x^2 ou x^2
+termo_a     ::= expr:e TIMES X POW NUMBER:exp {:
+                    if (exp != 2.0) erroSem(expleft, expright, "Expoente do primeiro termo deve ser 2.");
+                    RESULT = e;
+                :}
+              | MINUS expr:e TIMES X POW NUMBER:exp {:
+                    if (exp != 2.0) erroSem(expleft, expright, "Expoente do primeiro termo deve ser 2.");
+                    RESULT = -e;
+                :}
+              | X POW NUMBER:exp {:
+                    if (exp != 2.0) erroSem(expleft, expright, "Expoente do primeiro termo deve ser 2.");
+                    RESULT = 1.0;
+                :}
+              ;
+
+// Termo linear: + b*x ou - b*x
+termo_b     ::= PLUS expr:e TIMES X  {: RESULT = e; :}
+              | MINUS expr:e TIMES X {: RESULT = -e; :}
+              ;
+
+// Termo independente: + c ou - c
+termo_c     ::= PLUS expr:e  {: RESULT = e; :}
+              | MINUS expr:e {: RESULT = -e; :}
+              ;
+
+// Estrutura condicional para atender requisito do trabalho
+condicional ::= SE LPAREN condicao:c RPAREN LBRACE lista_cmd RBRACE {:
+                    arvoreSintatica.add("Condicional -> se (" + c + ") { ... }");
+                :}
+              ;
+
+condicao    ::= expr:e1 GE expr:e2 {: RESULT = e1 >= e2; :}
+              | expr:e1 LE expr:e2 {: RESULT = e1 <= e2; :}
+              | expr:e1 GT expr:e2 {: RESULT = e1 > e2; :}
+              | expr:e1 LT expr:e2 {: RESULT = e1 < e2; :}
+              ;
+
+expr        ::= expr:e1 PLUS expr:e2  {: RESULT = e1 + e2; :}
+              | expr:e1 MINUS expr:e2 {: RESULT = e1 - e2; :}
+              | expr:e1 TIMES expr:e2 {: RESULT = e1 * e2; :}
+              | expr:e1 DIV expr:e2   {:
+                    if (e2 == 0) { erroSem(e2left, e2right, "Divisão por zero."); RESULT = 0.0; }
+                    else RESULT = e1 / e2;
+                :}
+              | LPAREN expr:e RPAREN  {: RESULT = e; :}
+              | NUMBER:n              {: RESULT = n; :}
+              | ID:id                 {:
+                    if (!tabelaSimbolos.containsKey(id)) {
+                        erroSem(idleft, idright, "Variável '" + id + "' não declarada.");
+                        RESULT = 0.0;
+                    } else {
+                        RESULT = tabelaSimbolos.get(id);
+                    }
+                :}
+              ;
